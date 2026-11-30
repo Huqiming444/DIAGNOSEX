@@ -10,6 +10,7 @@ DIAGNOSEX · 中药企业财务健康度诊断工具
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 
 import numpy as np
@@ -1230,6 +1231,252 @@ inject_apple_style()
 
 df_all = load_data()
 YEARS = sorted(df_all["年份"].unique().tolist(), reverse=True)
+
+# ---------------------------------------------------------------------------
+# Bilingual UI helpers (Chinese / English)
+# ---------------------------------------------------------------------------
+_DIAG_EN_TEXT = {
+    "中药企业财务健康度诊断": "TCM Company Financial Health Diagnostics",
+    "中药企业财务健康度": "TCM Company Financial Health",
+    "中药企业": "TCM companies",
+    "中医药企业": "TCM companies",
+    "企业财务健康度诊断报告": "Company Financial Health Diagnostic Report",
+    "财务健康度诊断报告": "Financial Health Diagnostic Report",
+    "面向中医药企业的财务诊断工具": "Financial diagnostics for TCM companies",
+    "以 68 家中药上市公司 2023—2025 年公开年报为标尺，把行业真实的分位分布，变成中小企业看得懂、用得上的诊断结论。": "Using public 2023–2025 annual reports from 68 listed TCM companies as a benchmark, this tool turns real industry percentiles into practical diagnostics for SMEs.",
+    "68 家中药上市公司 2023—2025 年的真实经营轨迹与健康度分布。": "Real operating trends and financial-health distributions for 68 listed TCM companies from 2023–2025.",
+    "数据：申万中药Ⅱ 68 家上市公司 2023—2025 年报，204 条记录。": "Data: 204 annual-report records for 68 listed companies in the Shenwan TCM II sector, 2023–2025.",
+    "行业全景": "Industry Overview", "企业详情": "Company Profile",
+    "基准与排行": "Benchmarks & Rankings", "DIAGNOSE 诊断台": "DIAGNOSE Console",
+    "诊断台": "Diagnostic Console", "基准年份": "Benchmark year",
+    "对标组": "Peer group", "全行业": "All companies",
+    "全行业 68 家": "All companies (68)",
+    "中小型上市公司（营收 ≤ 中位）": "Mid-sized listed peers (revenue ≤ median)",
+    "中小型上市公司（营收 ≤ 行业中位数）": "Mid-sized listed peers (revenue ≤ industry median)",
+    "头部前 25%（营收 ≥ P75）": "Top quartile (revenue ≥ P75)",
+    "权重口径": "Weighting model", "中小企业口径（推荐）": "SME model (recommended)",
+    "中小企业口径": "SME model", "上市公司口径": "Listed-company model",
+    "沿用通用财务分析权重，六维度均衡，适合上市公司之间的横向比较。": "Uses balanced standard financial-analysis weights for comparisons between listed companies.",
+    "调高偿债与现金流权重：中小企业融资渠道有限，短期偿付与现金回款是首要风险。": "Raises solvency and cash-flow weights because SMEs have fewer financing options and greater short-term repayment and collection risks.",
+    "搜索企业名称或代码": "Search company name or ticker", "排序": "Sort",
+    "综合分由高到低": "Total score: high to low", "综合分由低到高": "Total score: low to high",
+    "按评级筛选": "Filter by rating", "选择企业": "Select company",
+    "选择内置示例企业": "Choose a sample company", "录入方式": "Input method",
+    "单户表单录入": "Single-company form", "批量上传 CSV": "Batch CSV upload",
+    "载入示例企业": "Load sample company", "开始诊断": "Run diagnostic",
+    "示例企业": "Sample company", "待诊断企业": "Company to diagnose",
+    "企业健康度排名": "Company Financial Health Ranking",
+    "样本企业": "Companies in sample", "健康度中位数": "Median health score",
+    "营收中位数": "Median revenue", "亏损企业": "Loss-making companies",
+    "得分分布": "Score distribution", "评级构成": "Rating breakdown",
+    "得分最高的 15 家": "Top 15 scores", "得分最低的 15 家": "Bottom 15 scores",
+    "领先与待改善": "Leaders and areas to improve",
+    "当前分位基准表（P10—P90）": "Current percentile benchmarks (P10–P90)",
+    "三年真实年报走势，以及与行业分位基准的逐项对照。": "Three years of reported results, compared metric by metric with industry percentile benchmarks.",
+    "营业收入": "Revenue", "营收": "Revenue", "归母净利润": "Net profit attributable to parent",
+    "净利": "Net profit", "毛利率": "Gross margin", "净利率": "Net margin",
+    "资产负债率": "Debt-to-assets ratio", "总资产周转率": "Total asset turnover",
+    "经营现金流净额": "Net operating cash flow", "经营现金流利润率": "Operating cash flow margin",
+    "净利现金含量": "Cash conversion of net profit", "研发费用率": "R&D expense ratio",
+    "总资产": "Total assets", "企业名称": "Company name",
+    "上年营业收入": "Prior-year revenue", "上年归母净利润": "Prior-year net profit attributable to parent",
+    "盈利能力": "Profitability", "盈利": "Profitability", "成长能力": "Growth", "成长": "Growth",
+    "偿债能力": "Solvency", "偿债": "Solvency", "营运能力": "Efficiency", "营运": "Efficiency",
+    "现金流质量": "Cash flow quality", "现金流": "Cash flow", "研发投入": "R&D investment", "研发": "R&D",
+    "优秀": "Excellent", "良好": "Good", "一般": "Fair", "关注": "Watch", "风险": "Risk",
+    "达标": "Meets target", "偏弱": "Weak", "危险": "Critical", "未提供": "Not provided",
+    "未参与": "Not scored", "数据不足": "Insufficient data",
+    "毛利率提升": "Increase gross margin", "资产负债率压降": "Reduce debt-to-assets ratio",
+    "总资产周转率提升": "Increase total asset turnover",
+    "经营现金流利润率提升": "Increase operating cash flow margin",
+    "研发费用率提升": "Increase R&D expense ratio",
+    "行业良好 P75": "Industry good level P75", "行业中位 P50": "Industry median P50",
+    "行业中位": "Industry median", "行业分位": "Industry percentile",
+    "指标分位": "Metric percentile", "分位基准": "percentile benchmark", "分位": "percentile",
+    "中位": "median", "维度": "Dimension", "指标": "Metric", "得分": "Score",
+    "综合分": "Total score", "综合健康度": "Overall health score",
+    "健康度": "Financial health", "评级": "Rating", "判定": "Status",
+    "企业值": "Company value", "权重": "Weight",
+    "指标分位定位": "Metric percentile position", "指标分位对照": "Metric percentile comparison",
+    "六维度对照": "Six-dimension comparison", "三年经营轨迹": "Three-year operating trends",
+    "三年指标明细": "Three-year metric details", "盈利与杠杆": "Profitability and leverage",
+    "行业总量与亏损面": "Industry totals and loss-making companies",
+    "盈利能力中位变化": "Median profitability trends", "风险—回报分布": "Risk–return distribution",
+    "头部 vs 尾部": "Top vs. bottom performers", "指标相关性": "Metric correlations",
+    "连续三年营收与净利双增": "Revenue and net profit growth for three consecutive years",
+    "当前数据下没有连续三年营收与净利双增的企业。": "No companies show revenue and net profit growth for three consecutive years in the current data.",
+    "指标体检": "Metric check-up", "优先改进项": "Priority improvements",
+    "情景模拟": "Scenario simulation", "报告导出": "Export reports",
+    "下载诊断结果单页（HTML · 一页纸）": "Download one-page diagnostic (HTML)",
+    "诊断结果单页（HTML · 一页纸）": "One-page diagnostic (HTML)",
+    "该企业诊断结果导出": "Export this company’s diagnostic",
+    "完整商业报告（HTML）": "Full business report (HTML)",
+    "下载完整商业报告（HTML）": "Download full business report (HTML)",
+    "下载诊断报告（Markdown）": "Download diagnostic report (Markdown)",
+    "下载 CSV 模板": "Download CSV template",
+    "上传企业财务数据 CSV": "Upload company financial data (CSV)",
+    "无法识别文件编码，请转换为 UTF-8 或 GBK 后重试。": "Could not identify the file encoding. Convert it to UTF-8 or GBK and try again.",
+    "解析失败": "Parsing failed", "批量诊断结果": "Batch diagnostic results",
+    "下载结果 CSV": "Download results (CSV)",
+    "逐家诊断结果单页（HTML · 一页纸）": "One-page report for each company (HTML)",
+    "打包下载全部单页（ZIP）": "Download all one-page reports (ZIP)",
+    "逐家单独下载": "Download reports individually", "查看单家明细": "View company details",
+    "报告编号": "Report ID", "出具日期": "Date issued", "综合得分": "Total score",
+    "预计改进": "Projected improvement", "提升": "Improvement", "改进前": "Before",
+    "模拟后": "After simulation",
+    "拖动滑块模拟改进措施落地后的得分变化（不改变原始数据）。": "Use the sliders to model score changes from improvements without changing the original data.",
+    "当前未设置任何改进幅度。": "No improvement amounts have been set.",
+    "录入企业真实财务数据，与上市公司分位标尺对标，得到可解释的健康度评分与改进路径。": "Enter company financial data and compare it with listed-company percentile benchmarks to get an explainable health score and improvement plan.",
+    "金额单位统一为亿元。": "All monetary values are in RMB 100 million.",
+    "营业收入（亿元）": "Revenue (RMB 100 million)",
+    "上年营业收入（亿元，选填）": "Prior-year revenue (RMB 100 million, optional)",
+    "归母净利润（亿元）": "Net profit attributable to parent (RMB 100 million)",
+    "上年归母净利润（亿元，选填）": "Prior-year net profit attributable to parent (RMB 100 million, optional)",
+    "毛利率（%）": "Gross margin (%)", "资产负债率（%）": "Debt-to-assets ratio (%)",
+    "总资产（亿元）": "Total assets (RMB 100 million)",
+    "经营现金流净额（亿元）": "Net operating cash flow (RMB 100 million)",
+    "研发费用率（%，选填，0 表示未提供）": "R&D expense ratio (%, optional; 0 means not provided)",
+    "行业分位（%）": "Industry percentile (%)", "综合健康度得分": "Overall financial-health score",
+    "得分前 15 家 vs 后 15 家": "Top 15 vs. bottom 15 by score",
+    "头部 15 家中位": "Top 15 median", "尾部 15 家中位": "Bottom 15 median",
+    "利润率": "margin", "留空的指标不参与评分，权重会按剩余维度重新归一化。「上年」数据用于计算增速，若无则不计入成长维度。": "Blank metrics are excluded from scoring and weights are redistributed across the remaining dimensions. Prior-year values calculate growth; without them, the growth dimension is not scored.",
+    "CSV 列：企业名称, 营业收入, 上年营业收入, 归母净利润, 上年归母净利润, 毛利率, ROE, 资产负债率, 总资产, 经营现金流净额, 研发费用率（金额单位亿元，比率单位 %）。支持 UTF-8 与 GBK 编码。": "Use the downloaded CSV template. Its column headers are in Chinese. UTF-8 and GBK encodings are supported.",
+    "本工具为离线单文件版，结果仅供参考，不构成审计意见或投资建议。": "This offline single-file tool provides reference information only and is not an audit opinion or investment advice.",
+    "基准数据来自 68 家申万中药Ⅱ上市公司 2023—2025 年公开年报（204 条真实记录）。": "Benchmark data: 204 records from the 2023–2025 public annual reports of 68 listed companies in the Shenwan TCM II sector.",
+    "数据不足，无法给出综合评级。": "Insufficient data to provide an overall rating.",
+    "一页纸": "one-page report", "排序依据": "Sorted by",
+}
+_DIAG_EN_ITEMS = sorted(_DIAG_EN_TEXT.items(), key=lambda item: len(item[0]), reverse=True)
+
+
+def _diag_translate_text(value):
+    if not isinstance(value, str):
+        return value
+    try:
+        enabled = st.session_state.get("diag_language", "中文") == "English"
+    except Exception:  # noqa: BLE001
+        enabled = False
+    if not enabled:
+        return value
+    result = value
+    for zh, en in _DIAG_EN_ITEMS:
+        result = result.replace(zh, en)
+    result = re.sub(r"(\d{4}) 年", r"FY\1", result)
+    result = re.sub(r"(\d+(?:\.\d+)?) 家", r"\1 companies", result)
+    result = re.sub(r"(\d+(?:\.\d+)?) 亿元", r"RMB \1 hundred million", result)
+    result = re.sub(r"(\d+(?:\.\d+)?) 分", r"\1 pts", result)
+    return result
+
+
+def _diag_translate_value(value):
+    if isinstance(value, str):
+        return _diag_translate_text(value)
+    if isinstance(value, pd.DataFrame):
+        out = value.copy()
+        out.columns = [_diag_translate_value(col) for col in out.columns]
+        for col in out.columns:
+            if pd.api.types.is_object_dtype(out[col].dtype) or pd.api.types.is_string_dtype(out[col].dtype):
+                out[col] = out[col].map(
+                    lambda cell: _diag_translate_text(cell) if isinstance(cell, str) else cell
+                )
+        return out
+    if isinstance(value, tuple):
+        return tuple(_diag_translate_value(item) for item in value)
+    if isinstance(value, list):
+        return [_diag_translate_value(item) for item in value]
+    if isinstance(value, dict):
+        return {_diag_translate_value(key): _diag_translate_value(val) for key, val in value.items()}
+    return value
+
+
+def _diag_translate_plotly(fig):
+    try:
+        for trace in fig.data:
+            if getattr(trace, "name", None):
+                trace.name = _diag_translate_text(trace.name)
+            for attr in ("x", "y", "theta", "r", "labels", "text"):
+                values = getattr(trace, attr, None)
+                if values is None or isinstance(values, str):
+                    continue
+                try:
+                    seq = list(values)
+                except TypeError:
+                    continue
+                if any(isinstance(item, str) and _diag_translate_text(item) != item for item in seq):
+                    setattr(trace, attr, [
+                        _diag_translate_text(item) if isinstance(item, str) else item
+                        for item in seq
+                    ])
+        title = getattr(fig.layout.title, "text", None)
+        if title:
+            fig.layout.title.text = _diag_translate_text(title)
+        for axis_name in ("xaxis", "yaxis", "xaxis2", "yaxis2"):
+            axis = getattr(fig.layout, axis_name, None)
+            axis_title = getattr(getattr(axis, "title", None), "text", None)
+            if axis_title:
+                axis.title.text = _diag_translate_text(axis_title)
+        for annotation in getattr(fig.layout, "annotations", ()):
+            if annotation.text:
+                annotation.text = _diag_translate_text(annotation.text)
+    except Exception:  # noqa: BLE001
+        pass
+    return fig
+
+
+def _diag_install_streamlit_translations():
+    if getattr(st, "_diag_translation_wrapped", False):
+        return
+    names = (
+        "markdown", "caption", "write", "text", "info", "warning", "error", "success",
+        "metric", "tabs", "selectbox", "radio", "multiselect", "text_input", "number_input",
+        "slider", "button", "form_submit_button", "file_uploader", "download_button",
+        "dataframe", "table", "plotly_chart", "expander",
+    )
+    dropdowns = {"selectbox", "radio", "multiselect"}
+
+    def make_wrapper(original, method_name):
+        def wrapped(*args, **kwargs):
+            args, kwargs = list(args), dict(kwargs)
+            if method_name in dropdowns:
+                if args:
+                    args[0] = _diag_translate_value(args[0])
+                elif "label" in kwargs:
+                    kwargs["label"] = _diag_translate_value(kwargs["label"])
+                kwargs.setdefault("format_func", lambda option: _diag_translate_text(str(option)))
+            elif method_name == "plotly_chart":
+                figure = args[0] if args else kwargs.get("figure_or_data")
+                _diag_translate_plotly(figure)
+                args = [_diag_translate_value(item) for item in args]
+                kwargs = {key: _diag_translate_value(val) for key, val in kwargs.items()}
+            else:
+                args = [_diag_translate_value(item) for item in args]
+                kwargs = {key: _diag_translate_value(val) for key, val in kwargs.items()}
+                if method_name == "download_button":
+                    data = args[1] if len(args) > 1 else kwargs.get("data")
+                    mime = kwargs.get("mime", args[3] if len(args) > 3 else "")
+                    if isinstance(data, bytes) and str(mime).startswith("text/"):
+                        try:
+                            translated = _diag_translate_text(data.decode("utf-8")).encode("utf-8")
+                            if len(args) > 1:
+                                args[1] = translated
+                            else:
+                                kwargs["data"] = translated
+                        except UnicodeDecodeError:
+                            pass
+            return original(*args, **kwargs)
+        return wrapped
+
+    for name in names:
+        original = getattr(st, name, None)
+        if original is not None:
+            setattr(st, name, make_wrapper(original, name))
+    st._diag_translation_wrapped = True
+
+
+_diag_language = st.sidebar.selectbox(
+    "语言 / Language", ["中文", "English"], index=0, key="diag_language"
+)
+_diag_install_streamlit_translations()
 
 with st.sidebar:
     st.markdown(f"### {BRAND}")
